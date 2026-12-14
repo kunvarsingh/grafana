@@ -1,6 +1,7 @@
 package appplugin
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -28,14 +29,33 @@ func TestIntegrationAppPluginLegacyRoutes(t *testing.T) {
 
 	for _, path := range legacyRoutePaths {
 		rsp := legacyRequest(helper, path)
-		require.Equal(t, http.StatusNotFound, rsp.Response.StatusCode, path)
-		require.Equal(t, "Plugin is not enabled", (*rsp.Result)["message"], path)
+		require.Equal(t, http.StatusBadRequest, rsp.Response.StatusCode, path)
+		require.Equal(t, "plugin is not enabled", (*rsp.Result)["message"], path)
 	}
 
 	enableTestApp(t, helper)
 
-	// The app is loaded without its backend, so each call fails at the plugin,
-	// past the settings the legacy table does not have.
+	// The settings the legacy table does not have get each call to the plugin.
+	requireCallsReachTheApp(t, helper)
+}
+
+// An auto-enabled app serves the legacy endpoints before its settings are
+// saved, as it does without appplugins.loadApiFromAPIs.
+func TestIntegrationAppPluginLegacyRoutesAutoEnabled(t *testing.T) {
+	testutil.SkipIntegrationTestInShortMode(t)
+
+	for _, mode := range []rest.DualWriterMode{rest.Mode0, rest.Mode5} {
+		t.Run(fmt.Sprintf("mode %d", mode), func(t *testing.T) {
+			helper := setupHelperWithPlugin(t, mode, testAppSetup{noBackend: true, autoEnabled: true}, featuremgmt.FlagApppluginsLoadApiFromAPIs)
+			requireCallsReachTheApp(t, helper)
+		})
+	}
+}
+
+// requireCallsReachTheApp checks that each legacy call gets past the settings
+// to the app, which is loaded without its backend and so fails each call.
+func requireCallsReachTheApp(t *testing.T, helper *apis.K8sTestHelper) {
+	t.Helper()
 	rsp := legacyRequest(helper, "/health")
 	require.Equal(t, http.StatusInternalServerError, rsp.Response.StatusCode, string(rsp.Body))
 	require.Equal(t, map[string]any{"message": "Plugin unavailable"}, *rsp.Result)

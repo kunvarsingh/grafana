@@ -2,10 +2,12 @@ package appsettings
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -15,6 +17,7 @@ import (
 	secretv1beta1 "github.com/grafana/grafana/apps/secret/pkg/apis/secret/v1beta1"
 	"github.com/grafana/grafana/apps/secret/pkg/decrypt"
 	apppluginV0 "github.com/grafana/grafana/pkg/apis/appplugin/v0alpha1"
+	"github.com/grafana/grafana/pkg/plugins"
 	"github.com/grafana/grafana/pkg/services/pluginsintegration/pluginsettings"
 )
 
@@ -90,4 +93,49 @@ type settingsDecrypter func(context.Context, string, string, ...string) (map[str
 
 func (f settingsDecrypter) Decrypt(ctx context.Context, group, namespace string, names ...string) (map[string]decrypt.DecryptResult, error) {
 	return f(ctx, group, namespace, names...)
+}
+
+func TestGetSettingsEnablesUnsavedAutoEnabledApps(t *testing.T) {
+	gr := schema.GroupResource{Group: "example-app", Resource: apppluginV0.APP_RESOURCE_NAME}
+	unsaved := &apppluginV0.Settings{ObjectMeta: metav1.ObjectMeta{Name: apppluginV0.INSTANCE_NAME, Namespace: "default"}}
+	savedDisabled := unsaved.DeepCopy()
+	savedDisabled.CreationTimestamp = metav1.NewTime(time.Unix(100, 0))
+
+	for _, tc := range []struct {
+		name        string
+		autoEnabled bool
+		stored      runtime.Object
+		storedErr   error
+		enabled     bool
+	}{
+		{name: "unified storage has no settings", autoEnabled: true, storedErr: k8serrors.NewNotFound(gr, apppluginV0.INSTANCE_NAME), enabled: true},
+		{name: "legacy storage has no settings", autoEnabled: true, stored: unsaved, enabled: true},
+		{name: "saved settings disable the app", autoEnabled: true, stored: savedDisabled},
+		{name: "unified storage has no settings for an app that is not auto-enabled", storedErr: k8serrors.NewNotFound(gr, apppluginV0.INSTANCE_NAME)},
+		{name: "legacy storage has no settings for an app that is not auto-enabled", stored: unsaved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Builder{
+				group:      "example-app",
+				pluginJSON: plugins.JSONData{ID: "example-app", AutoEnabled: tc.autoEnabled},
+				getter: func(context.Context, schema.GroupVersionResource, string) (runtime.Object, error) {
+					return tc.stored, tc.storedErr
+				},
+			}
+			settings, loader, err := b.getSettings(t.Context())
+			if !tc.enabled {
+				require.True(t, k8serrors.IsBadRequest(err), "%v", err)
+				require.ErrorContains(t, err, "plugin is not enabled")
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, settings.Spec.Enabled)
+			raw, err := json.Marshal(settings.Spec.JsonData)
+			require.NoError(t, err)
+			require.JSONEq(t, `{}`, string(raw))
+			values, err := loader(t.Context())
+			require.NoError(t, err)
+			require.Empty(t, values)
+		})
+	}
 }

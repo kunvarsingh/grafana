@@ -53,8 +53,8 @@ func TestCallAPIPath(t *testing.T) {
 
 const settingsPath = "/apis/my-app/v0alpha1/namespaces/default/app/instance"
 
-// fakeAPI serves the settings of my-app, when enabled, and records the
-// requests it gets.
+// fakeAPI serves the settings subresources of my-app, refusing them like the
+// API does when the app is not enabled, and records the requests it gets.
 type fakeAPI struct {
 	enabled  bool
 	health   func(w http.ResponseWriter)
@@ -67,11 +67,9 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, r)
 	f.bodies = append(f.bodies, string(body))
 	switch {
-	case !f.enabled && strings.HasPrefix(r.URL.Path, settingsPath):
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"kind":"Status","message":"app.my-app \"instance\" not found","code":404}`))
-	case r.URL.Path == settingsPath:
-		_, _ = w.Write([]byte(`{"kind":"Settings"}`))
+	case !f.enabled && strings.HasPrefix(r.URL.Path, settingsPath+"/"):
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"kind":"Status","message":"plugin is not enabled","code":400}`))
 	case r.URL.Path == settingsPath+"/health":
 		f.health(w)
 	case strings.HasPrefix(r.URL.Path, settingsPath+"/resources"):
@@ -110,29 +108,21 @@ func TestHandlerResources(t *testing.T) {
 		assert.Equal(t, "yes", rec.Header().Get("X-Plugin"))
 		assert.Equal(t, "resource POST "+settingsPath+"/resources/items/1?q=x", rec.Body.String())
 
-		require.Len(t, api.requests, 2)
-		settings := api.requests[0]
-		assert.Equal(t, http.MethodGet, settings.Method)
-		assert.Equal(t, settingsPath, settings.URL.Path)
-		assert.Empty(t, settings.Header.Get("Accept-Encoding"))
-		assert.Empty(t, api.bodies[0])
-
-		resource := api.requests[1]
+		require.Len(t, api.requests, 1)
+		resource := api.requests[0]
 		assert.Equal(t, settingsPath+"/resources/items/1?q=x", resource.RequestURI)
 		assert.Equal(t, "gzip", resource.Header.Get("Accept-Encoding"), "the resource call is passed on as is")
-		assert.Equal(t, "payload", api.bodies[1])
+		assert.Equal(t, "payload", api.bodies[0])
 	})
 
-	t.Run("answers 404 when the plugin has no settings", func(t *testing.T) {
-		api := &fakeAPI{}
-		rec := serve(t, api, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/resources/items", nil))
+	t.Run("passes on the API refusing an app that is not enabled", func(t *testing.T) {
+		rec := serve(t, &fakeAPI{}, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/resources/items", nil))
 
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-		assert.Equal(t, map[string]any{"message": "Plugin is not enabled"}, decode(t, rec))
-		assert.Len(t, api.requests, 1, "the plugin is not called")
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Equal(t, "plugin is not enabled", decode(t, rec)["message"])
 	})
 
-	t.Run("passes on errors loading the settings", func(t *testing.T) {
+	t.Run("passes on API errors", func(t *testing.T) {
 		api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"kind":"Status","message":"app access denied","code":403}`))
@@ -142,7 +132,7 @@ func TestHandlerResources(t *testing.T) {
 			Call{PluginID: "my-app", Subresource: Resources})
 
 		assert.Equal(t, http.StatusForbidden, rec.Code)
-		assert.Equal(t, map[string]any{"message": "app access denied"}, decode(t, rec))
+		assert.Equal(t, "app access denied", decode(t, rec)["message"])
 	})
 
 	t.Run("refuses invalid calls", func(t *testing.T) {
@@ -179,11 +169,7 @@ func TestHandlerHealth(t *testing.T) {
 	})
 
 	t.Run("passes on API errors", func(t *testing.T) {
-		api := &fakeAPI{enabled: true, health: func(w http.ResponseWriter) {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"kind":"Status","message":"plugin is not enabled","code":400}`))
-		}}
-		rec := serve(t, api, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/health", nil))
+		rec := serve(t, &fakeAPI{}, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/health", nil))
 
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Equal(t, map[string]any{"message": "plugin is not enabled"}, decode(t, rec))
@@ -196,11 +182,5 @@ func TestHandlerHealth(t *testing.T) {
 		rec := serve(t, api, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/health", nil))
 
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-	})
-
-	t.Run("answers 404 when the plugin has no settings", func(t *testing.T) {
-		rec := serve(t, &fakeAPI{}, httptest.NewRequest(http.MethodGet, "/api/plugins/my-app/health", nil))
-
-		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 }

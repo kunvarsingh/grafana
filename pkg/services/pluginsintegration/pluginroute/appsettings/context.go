@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	common "github.com/grafana/grafana/pkg/apimachinery/apis/common/v0alpha1"
 	"github.com/grafana/grafana/pkg/apimachinery/utils"
 	apppluginV0 "github.com/grafana/grafana/pkg/apis/appplugin/v0alpha1"
 	"github.com/grafana/grafana/pkg/services/pluginsintegration/pluginsettings"
@@ -23,14 +24,28 @@ func (b *Builder) getSettings(ctx context.Context) (*apppluginV0.Settings, plugi
 		Version:  apppluginV0.VERSION,
 		Resource: apppluginV0.APP_RESOURCE_NAME,
 	}, apppluginV0.INSTANCE_NAME)
-	if err != nil {
+	var settings *apppluginV0.Settings
+	switch {
+	case k8serrors.IsNotFound(err):
+	case err != nil:
 		return nil, nil, err
+	default:
+		var ok bool
+		if settings, ok = raw.(*apppluginV0.Settings); !ok {
+			return nil, nil, fmt.Errorf("unexpected type %T when getting plugin settings", raw)
+		}
 	}
-	settings, ok := raw.(*apppluginV0.Settings)
-	if !ok {
-		return nil, nil, fmt.Errorf("unexpected type %T when getting plugin settings", raw)
-	}
-	if !settings.Spec.Enabled {
+	if settings == nil || !settings.Spec.Enabled {
+		// Unified storage has no object for settings that were never saved, and
+		// the legacy store answers with an unsaved one. Like the legacy
+		// endpoints, an auto-enabled app is enabled with empty settings until
+		// they are saved.
+		unsaved := settings == nil || settings.CreationTimestamp.IsZero()
+		if unsaved && b.pluginJSON.AutoEnabled {
+			return &apppluginV0.Settings{
+				Spec: apppluginV0.SettingsSpec{Enabled: true, JsonData: common.Unstructured{Object: map[string]any{}}},
+			}, pluginsettings.EmptyDecryptedSecureJSONLoader, nil
+		}
 		return nil, nil, k8serrors.NewBadRequest("plugin is not enabled")
 	}
 

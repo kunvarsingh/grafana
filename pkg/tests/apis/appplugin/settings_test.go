@@ -422,6 +422,8 @@ type testAppSetup struct {
 	// noBackend loads the app without its backend, which has no binary to
 	// start, so the plugin store registers it.
 	noBackend bool
+	// autoEnabled marks the app auto-enabled in its plugin.json.
+	autoEnabled bool
 }
 
 func setupHelperWithPlugin(t *testing.T, mode rest.DualWriterMode, setup testAppSetup, extraFeatures ...string) *apis.K8sTestHelper {
@@ -467,7 +469,7 @@ func setupHelperWithPlugin(t *testing.T, mode rest.DualWriterMode, setup testApp
 		require.NoError(t, os.WriteFile(manifestDst, manifest, 0o600)) //nolint:gosec // the copy of the plugin this test made
 	}
 
-	if setup.routes != nil || setup.noBackend {
+	if setup.routes != nil || setup.noBackend || setup.autoEnabled {
 		pluginJSON := filepath.Join(testAppDst, "plugin.json")
 		raw, err := os.ReadFile(pluginJSON) //nolint:gosec // the copy of plugin.json this test made
 		require.NoError(t, err)
@@ -479,6 +481,9 @@ func setupHelperWithPlugin(t *testing.T, mode rest.DualWriterMode, setup testApp
 		if setup.noBackend {
 			plugin["backend"] = false
 			delete(plugin, "executable")
+		}
+		if setup.autoEnabled {
+			plugin["autoEnabled"] = true
 		}
 		raw, err = json.Marshal(plugin)
 		require.NoError(t, err)

@@ -10,22 +10,18 @@ import (
 // Handler answers legacy app plugin calls from the app settings API.
 type Handler struct {
 	// API serves app settings API requests. Handler passes it copies of the
-	// legacy request, with their path and, for settings and health, their
-	// method changed, so it must authenticate them as the caller of the legacy
-	// endpoint: from the request's context or its headers.
+	// legacy request with their path changed, so it must authenticate them as
+	// the caller of the legacy endpoint: from the request's context or its
+	// headers.
 	API http.Handler
 }
 
-// Serve answers a legacy call. Like the legacy endpoints, it first loads the
-// plugin's settings, which the API authorizes as an app access check, and
-// answers 404 when they do not exist, since only enabled plugins have
-// settings. It then serves the call from the matching settings subresource.
+// Serve answers a legacy call from the matching settings subresource, which
+// authorizes app access and refuses apps that are not enabled, as the legacy
+// endpoints do.
 func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, namespace string, call Call) {
 	if err := call.validate(); err != nil || namespace == "" {
 		upstream.WriteError(w, http.StatusBadRequest, "Invalid plugin request")
-		return
-	}
-	if !h.settingsExist(w, r, namespace, call.PluginID) {
 		return
 	}
 	switch call.Subresource {
@@ -34,23 +30,6 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, namespace string
 	case Resources:
 		h.API.ServeHTTP(w, resourceRequest(r, call.APIPath(namespace)))
 	}
-}
-
-func (h *Handler) settingsExist(w http.ResponseWriter, r *http.Request, namespace, pluginID string) bool {
-	rsp, err := upstream.Do(h.API, r, http.MethodGet, SettingsPath(namespace, pluginID), nil, nil)
-	if err != nil {
-		upstream.WriteError(w, http.StatusInternalServerError, "Failed to get plugin settings")
-		return false
-	}
-	switch rsp.Status {
-	case http.StatusOK:
-		return true
-	case http.StatusNotFound:
-		upstream.WriteError(w, http.StatusNotFound, "Plugin is not enabled")
-	default:
-		upstream.WriteUpstreamError(w, rsp)
-	}
-	return false
 }
 
 // healthCheckResult is the settings health subresource's response.
