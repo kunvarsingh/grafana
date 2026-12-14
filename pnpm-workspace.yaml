@@ -40,6 +40,7 @@ overrides:
   "axios": "1.20.0"
   "@grafana/data>@braintree/sanitize-url": "7.0.1"
   "smol-toml@1.6.1": "1.9.0"
+  "cross-spawn": "7.1.2"
 
 packageExtensions:
   "croact-css-styled@1.1.9":
