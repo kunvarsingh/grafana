@@ -1125,6 +1125,19 @@
     },
     {
       "metadata": {
+        "name": "appplugins.loadApiFromAPIs",
+        "resourceVersion": "1797221316618",
+        "creationTimestamp": "2026-12-14T04:08:36Z"
+      },
+      "spec": {
+        "description": "Serve the legacy app plugin health and resources endpoints from the app plugin settings API. Requires appplugins.registerAPIServer",
+        "stage": "experimental",
+        "codeowner": "@grafana/grafana-catalog",
+        "expression": "false"
+      }
+    },
+    {
+      "metadata": {
         "name": "appplugins.loadAppManifest",
         "resourceVersion": "1789554268270",
         "creationTimestamp": "2026-08-19T07:34:35Z"

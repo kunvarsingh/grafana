@@ -2598,6 +2598,14 @@ var (
 			Generate:        Generate{Go: true},
 		},
 		{
+			Name:        "appplugins.loadApiFromAPIs",
+			Description: "Serve the legacy app plugin health and resources endpoints from the app plugin settings API. Requires appplugins.registerAPIServer",
+			Stage:       FeatureStageExperimental,
+			Owner:       grafanaCatalogSquad,
+			Expression:  "false",
+			Generate:    Generate{Go: true},
+		},
+		{
 			Name:         "alertingIgnorePendingForNoDataAndError",
 			Description:  "Makes NoData and Error alerts fire immediately, without 'pending' stage",
 			Stage:        FeatureStageExperimental,

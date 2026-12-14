@@ -14,8 +14,9 @@ import (
 
 // appSettingsAPIHandler serves the legacy health or resources endpoint of an
 // app plugin from the app settings API, when that API serves app plugin
-// settings. It writes nothing for other plugins, or when the API does not
-// serve settings, so the legacy handlers after it answer.
+// settings and appplugins.loadApiFromAPIs is enabled for the request. It
+// writes nothing otherwise, or for other plugins, so the legacy handlers after
+// it answer.
 func (hs *HTTPServer) appSettingsAPIHandler(sub legacyplugins.Subresource) web.Handler {
 	if !hs.appSettingsServedByAPI() {
 		return func(*contextmodel.ReqContext) {}
@@ -24,8 +25,12 @@ func (hs *HTTPServer) appSettingsAPIHandler(sub legacyplugins.Subresource) web.H
 	// settings of every local app plugin.
 	h := &legacyplugins.Handler{API: http.HandlerFunc(hs.clientConfigProvider.DirectlyServeHTTP)}
 	return func(c *contextmodel.ReqContext) {
+		ctx := c.Req.Context()
+		if !openfeature.NewDefaultClient().Boolean(ctx, featuremgmt.FlagApppluginsLoadApiFromAPIs, false, openfeature.TransactionContext(ctx)) {
+			return
+		}
 		pluginID := web.Params(c.Req)[":pluginId"]
-		p, ok := hs.pluginStore.Plugin(c.Req.Context(), pluginID)
+		p, ok := hs.pluginStore.Plugin(ctx, pluginID)
 		if !ok || !p.IsApp() {
 			return
 		}

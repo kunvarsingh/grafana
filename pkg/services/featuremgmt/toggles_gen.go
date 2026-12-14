@@ -858,6 +858,10 @@ const (
 	// Register the proxy endpoints
 	FlagApppluginsHandleProxyRequests = "appplugins.handleProxyRequests"
 
+	// FlagApppluginsLoadApiFromAPIs
+	// Serve the legacy app plugin health and resources endpoints from the app plugin settings API. Requires appplugins.registerAPIServer
+	FlagApppluginsLoadApiFromAPIs = "appplugins.loadApiFromAPIs"
+
 	// FlagAlertingIgnorePendingForNoDataAndError
 	// Makes NoData and Error alerts fire immediately, without 'pending' stage
 	FlagAlertingIgnorePendingForNoDataAndError = "alertingIgnorePendingForNoDataAndError"
